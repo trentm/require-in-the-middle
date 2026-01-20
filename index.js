@@ -118,6 +118,10 @@ function Hook (modules, options, onrequire) {
   const self = this
   const patching = new Set()
   const internals = options ? options.internals === true : false
+  // `matchSpecifier` defaults to true, to not break 8.x compatibility.
+  const matchSpecifier = !(options && options.matchSpecifier === false)
+  // `normalizeSubmoduleName` defaults to true, to not break 8.x compatibility.
+  const normalizeSubmoduleName = !(options && options.normalizeSubmoduleName === false)
   const hasWhitelist = Array.isArray(modules)
 
   debug('registering require hook')
@@ -241,13 +245,14 @@ function Hook (modules, options, onrequire) {
       // Ex: require('foo/lib/../bar.js')
       // moduleName = 'foo'
       // fullModuleName = 'foo/bar'
-      const fullModuleName = resolveModuleName(stat)
+      const fullModuleName = resolveModuleName(stat, normalizeSubmoduleName)
 
       debug('resolved filename to module: %s (id: %s, resolved: %s, basedir: %s)', moduleName, id, fullModuleName, basedir)
 
       let matchFound = false
       if (hasWhitelist) {
-        if (!id.startsWith('.') && modules.includes(id)) {
+        // XXX entry-point matching feature
+        if (matchSpecifier && !id.startsWith('.') && modules.includes(id)) {
           // Not starting with '.' means `id` is identifying a module path,
           // as opposed to a local file path. (Note: I'm not sure about
           // absolute paths, but those are handled above.)
@@ -262,6 +267,7 @@ function Hook (modules, options, onrequire) {
           return exports
         }
 
+        // XXX submodule matching feature:
         if (modules.includes(fullModuleName) && fullModuleName !== moduleName) {
           // if we get to this point, it means that we're requiring a whitelisted sub-module
           moduleName = fullModuleName
@@ -274,6 +280,7 @@ function Hook (modules, options, onrequire) {
         let res
         try {
           res = require.resolve(moduleName, { paths: [basedir] })
+          // console.log('XXX res: ', res);
         } catch (e) {
           debug('could not resolve module: %s', moduleName)
           self._cache.set(filename, exports, core)
@@ -327,7 +334,11 @@ Hook.prototype.unhook = function () {
   }
 }
 
-function resolveModuleName (stat) {
+function resolveModuleName (stat, normalizeSubmoduleName) {
   const normalizedPath = path.sep !== '/' ? stat.path.split(path.sep).join('/') : stat.path
-  return path.posix.join(stat.name, normalizedPath).replace(normalize, '')
+  let p = path.posix.join(stat.name, normalizedPath)
+  if (normalizeSubmoduleName) {
+    p = p.replace(normalize, '')
+  }
+  return p
 }
